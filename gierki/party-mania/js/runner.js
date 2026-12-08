@@ -1,6 +1,7 @@
 // Uruchamia jedną minigrę i daje jej "ctx" z pomocnikami.
 // Wszystkie timery / nasłuchy / pętle są sprzątane automatycznie po końcu gry.
 import { h, mulberry32 } from './util.js';
+import { sfx } from './sfx.js';
 
 export function runGame(o) {
   let alive = true, finished = false;
@@ -20,8 +21,14 @@ export function runGame(o) {
     players: o.players,
     teams: o.teams || {},
     duration: o.game.time * 1000,
+    game: o.game,
     get alive() { return alive; },
     timeLeft: () => Math.max(0, o.endAt - o.now()),
+    // ile ms minęło od startu gry wg zegara serwera — ten sam u wszystkich graczy (do wspólnych harmonogramów)
+    elapsed: () => Math.max(0, o.game.time * 1000 - (o.endAt - o.now())),
+    sfx,
+    colorOf: (uid) => (o.players.find((p) => p.uid === uid) || {}).color || '#888',
+    nameOf: (uid) => (o.players.find((p) => p.uid === uid) || {}).name || '?',
     score(s, label) { if (alive && Number.isFinite(s)) o.onScore(s, String(label)); },
     done() { if (finished) return; finished = true; stop(); o.onDone && o.onDone(); },
     after(fn, ms) {

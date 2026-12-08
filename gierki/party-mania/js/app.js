@@ -2,8 +2,9 @@
 // Model: host (właściciel lobby) steruje fazami, każdy gracz gra minigrę u siebie
 // z tym samym seedem i wysyła wynik; host liczy miejsca i rozdaje punkty.
 import { h } from './util.js';
-import { GAMES, GAME_BY_ID } from './games.js';
+import { GAMES, GAME_BY_ID, CATS } from './games.js';
 import { runGame, localLive } from './runner.js';
+import { sfx, isMuted, setMuted } from './sfx.js';
 
 const COLORS = ['#ff4d6d', '#4dabf7', '#51cf66', '#ffd43b', '#cc5de8', '#ff922b', '#22b8cf', '#f783ac'];
 const INTRO_MS = 8000;      // ekran z zasadami przed minigrą
@@ -40,6 +41,24 @@ const fitting = (n) => GAMES.filter((g) => n >= g.min && n <= g.max);
 const dot = (color) => h('span', { class: 'dot', style: { background: color } });
 const asArr = (v) => (Array.isArray(v) ? v : Object.values(v || {})); // Firebase bywa, że zwraca tablice jako obiekty
 const medal = (p) => ['🥇', '🥈', '🥉'][p - 1] || `${p}.`;
+function muteBtn() {
+  const b = h('button', { class: 'btn ghost small mute', title: 'Dźwięk wł./wył.' });
+  const upd = () => { b.textContent = isMuted() ? '🔇' : '🔊'; };
+  b.onclick = () => { setMuted(!isMuted()); upd(); if (!isMuted()) sfx('pop'); };
+  upd(); return b;
+}
+const tag = (t, cls) => h('span', { class: 'tag' + (cls ? ' ' + cls : '') }, t);
+function gameTags(g) {
+  const cat = CATS[g.cat];
+  return [cat ? tag(`${cat.icon} ${cat.name}`, 'cat-' + g.cat) : null, tag(`⏱ ${g.time} s`),
+    tag(g.min > 1 ? `👥 od ${g.min} graczy` : '👤 1–8 graczy'), g.shared ? tag('🌐 wspólna plansza') : null, g.team ? tag('🤝 drużyny') : null];
+}
+// pasek czasu pod górną belką
+function timeBar() {
+  const fill = h('div', { class: 'tfill' });
+  const el = h('div', { class: 'tbar' }, fill);
+  return { el, set(frac, urgent) { fill.style.width = `${Math.max(0, Math.min(1, frac)) * 100}%`; el.classList.toggle('urgent', !!urgent); } };
+}
 
 function stopRun() {
   if (S.run) { S.run.stop(); S.run = null; }
@@ -54,7 +73,9 @@ function showHome() {
   nameIn.oninput = () => { S.name = nameIn.value.trim().slice(0, 16) || 'Gracz'; localStorage.setItem('pm_name', S.name); };
 
   const parts = [
-    h('header', { class: 'hero' }, h('div', { class: 'logo' }, '🎉 Party Mania'), h('p', { class: 'muted' }, `${GAMES.length} minigier · do 8 graczy · online`)),
+    h('header', { class: 'hero' }, h('div', { class: 'hero-mute' }, muteBtn()), h('div', { class: 'logo' }, '🎉 Party Mania'),
+      h('p', { class: 'muted' }, `${GAMES.length} minigier · do 8 graczy · online`),
+      h('div', { class: 'tags center' }, ...Object.entries(CATS).map(([k, c]) => tag(`${c.icon} ${c.name} · ${GAMES.filter((g) => g.cat === k).length}`, 'cat-' + k)))),
     h('div', { class: 'card' }, h('label', { class: 'lbl-top' }, 'Twój nick'), nameIn),
   ];
 
@@ -240,6 +261,11 @@ function renderGamePicker(l, host, n) {
   const chip = (g, on, onclick, note) => h('button', { class: 'gchip' + (on ? ' on' : '') + (fitsN(g, n) ? '' : ' nofit'), title: g.desc, onclick },
     h('span', { class: 'gi' }, g.icon), h('span', {}, g.name, note ? h('span', { class: 'gnote' }, note) : null));
   const fitNote = (g) => (fitsN(g, n) ? null : `od ${g.min} graczy`);
+  // minigry pogrupowane w kategorie (nagłówek + kafelki)
+  const byCat = (mk) => Object.entries(CATS).flatMap(([k, c]) => {
+    const gs = GAMES.filter((g) => g.cat === k); if (!gs.length) return [];
+    return [h('div', { class: 'gpick-h' }, `${c.icon} ${c.name}`), ...gs.map(mk)];
+  });
   const tabs = h('div', { class: 'gtabs' },
     h('button', { class: 'btn small' + (mode === 'random' ? ' primary' : ' ghost'), onclick: () => upd({ gmode: 'random' }) }, '🎲 Losowo z puli'),
     h('button', { class: 'btn small' + (mode === 'list' ? ' primary' : ' ghost'), onclick: () => upd({ gmode: 'list', ...(list.length ? { rounds: list.length } : {}) }) }, '📋 Własna kolejność'));
@@ -249,7 +275,7 @@ function renderGamePicker(l, host, n) {
       h('button', { class: 'btn small', onclick: () => upd({ off: null }) }, 'Zaznacz wszystkie'),
       h('button', { class: 'btn small ghost', onclick: () => upd({ off: Object.fromEntries(GAMES.map((g) => [g.id, true])) }) }, 'Odznacz wszystkie'),
       h('span', { class: 'muted small' }, 'Kliknij minigrę, by ją włączyć lub wyłączyć. Gra nie powtórzy minigry, dopóki pula się nie wyczerpie.')),
-    h('div', { class: 'gpick' }, ...GAMES.map((g) => chip(g, !off[g.id], () => upd({ [`off/${g.id}`]: off[g.id] ? null : true }), fitNote(g)))));
+    h('div', { class: 'gpick' }, ...byCat((g) => chip(g, !off[g.id], () => upd({ [`off/${g.id}`]: off[g.id] ? null : true }), fitNote(g)))));
     if (!onCount) body.push(h('p', { class: 'muted small' }, '⚠ Nic nie zaznaczono — gra wylosuje spośród wszystkich minigier.'));
   } else {
     body.push(h('p', { class: 'muted small' }, 'Klikaj minigry w kolejności rund (można powtarzać). Liczba rund = długość kolejki, max 30.'),
@@ -258,7 +284,7 @@ function renderGamePicker(l, host, n) {
         h('button', { class: 'btn small ghost', disabled: !list.length, onclick: () => setList([]) }, 'Wyczyść'),
         h('button', { class: 'btn small ghost', disabled: !list.length, onclick: () => setList(list.slice(0, -1)) }, '⌫ Usuń ostatnią'),
         h('button', { class: 'btn small', onclick: () => setList(GAMES.filter((g) => fitsN(g, n)).map((g) => g.id).sort(() => Math.random() - 0.5).slice(0, 10)) }, '🎲 Wylosuj 10')),
-      h('div', { class: 'gpick' }, ...GAMES.map((g) => {
+      h('div', { class: 'gpick' }, ...byCat((g) => {
         const k = list.filter((x) => x === g.id).length;
         return chip(g, k > 0, () => { if (list.length < 30) setList([...list, g.id]); else toast('Maksymalnie 30 rund'); }, k ? `×${k} w kolejce` : fitNote(g));
       })));
@@ -370,8 +396,12 @@ function watchScores(n) {
 }
 
 function introCard(g, teams, ps) {
-  const parts = [h('div', { class: 'intro-icon' }, g.icon), h('h2', {}, g.name), h('p', { class: 'intro-desc' }, g.desc),
-    h('p', { class: 'muted small' }, `⏱ ${g.time} s${g.shared ? ' · wspólna plansza' : ''}${g.team ? ' · drużynowa' : ''}`)];
+  const parts = [h('div', { class: 'intro-icon' }, g.icon), h('h2', { class: 'intro-title' }, g.name),
+    h('div', { class: 'tags center' }, ...gameTags(g)),
+    g.goal ? h('p', { class: 'intro-goal' }, '🎯 ', g.goal) : null,
+    h('div', { class: 'intro-rules' },
+      h('div', { class: 'rule' }, h('b', {}, '📜 Zasady'), h('span', {}, g.desc)),
+      g.ctrl ? h('div', { class: 'rule' }, h('b', {}, '🎮 Sterowanie'), h('span', {}, g.ctrl)) : null)];
   if (g.team && teams) {
     parts.push(h('div', { class: 'teams' }, ...[0, 1].map((t) => h('div', { class: 'team t' + t },
       h('b', {}, t ? '🔵 Niebiescy' : '🔴 Czerwoni'), ...ps.filter((p) => teams[p.uid] === t).map((p) => h('div', {}, dot(p.color), ' ', p.name))))));
@@ -387,17 +417,29 @@ function beginRound(rd) {
   if (!g) { $app.replaceChildren(waitCard('Nieznana minigra — zaktualizuj stronę')); return; }
   watchScores(rd.n);
   const timer = h('span', { class: 'timer' }), myScore = h('span', { class: 'myscore' }, '—');
-  const stage = h('div', { class: 'stage' }), side = h('div', { class: 'side' });
+  const stage = h('div', { class: 'stage' }), side = h('div', { class: 'side' }), tb = timeBar();
   $app.replaceChildren(h('div', { class: 'game-screen' },
-    h('div', { class: 'topbar' }, h('span', { class: 'pill' }, `Runda ${rd.n}/${l.rounds}`), h('span', { class: 'gname' }, `${g.icon} ${g.name}`), timer, myScore),
+    h('div', { class: 'topbar' }, h('span', { class: 'pill' }, `Runda ${rd.n}/${l.rounds}`),
+      h('span', { class: 'gname' }, h('span', { class: 'gname-t' }, `${g.icon} ${g.name}`), g.goal ? h('small', { class: 'ggoal' }, g.goal) : null), timer, myScore, muteBtn()),
+    tb.el,
     h('div', { class: 'game-main' }, stage, side)));
   S.ui = { timer, myScore, stage, side };
   const cd = h('div', { class: 'countdown' });
   const intro = introCard(g, rd.teams, playersOf(l)); intro.append(cd); stage.append(intro);
+  let lastSec = null, wentGo = false;
   const tick = () => {
     const now = net.now();
-    if (now < rd.playAt) { const s = Math.ceil((rd.playAt - now) / 1000); cd.textContent = s <= 3 ? s : `Start za ${s} s`; timer.textContent = `⏱ ${g.time} s`; }
-    else timer.textContent = `⏱ ${Math.max(0, Math.ceil((rd.endAt - now) / 1000))} s`;
+    if (now < rd.playAt) {
+      const s = Math.ceil((rd.playAt - now) / 1000); cd.textContent = s <= 3 ? s : `Start za ${s} s`; timer.textContent = `⏱ ${g.time} s`;
+      tb.set(1, false); if (s <= 3 && s !== lastSec) sfx('tick'); lastSec = s;
+    } else {
+      if (!wentGo) { wentGo = true; if (now - rd.playAt < 1000) sfx('go'); }
+      const s = Math.max(0, Math.ceil((rd.endAt - now) / 1000));
+      if (s !== lastSec && s >= 1 && s <= 3 && S.doneRound !== rd.n) sfx('tick');
+      lastSec = s;
+      timer.textContent = `⏱ ${s} s`; timer.classList.toggle('urgent', s <= 5);
+      tb.set((rd.endAt - now) / (g.time * 1000), s <= 5);
+    }
   };
   tick(); S.uiTimer = setInterval(tick, 100);
   updateSidebar();
@@ -479,6 +521,7 @@ function showResults() {
       return h('div', { class: 'res-row pop-in' + (r.uid === net.uid ? ' me' : '') }, h('span', { class: 'place' }, medal(r.place)), dot(p.color), h('span', { class: 'nm' }, p.name), h('span', { class: 'lbl' }, r.l), h('b', { class: 'gain' }, `+${r.gain}`));
     })),
     h('h3', {}, 'Klasyfikacja ogólna'), standings(ps), cd));
+  const mine = rows.find((r) => r.uid === net.uid); sfx(mine && mine.place === 1 ? 'win' : 'pop');
   const tick = () => {
     const s = Math.max(0, Math.ceil(((l.resultsUntil || 0) - net.now()) / 1000));
     cd.textContent = rd.n < l.rounds ? `Następna minigra za ${s} s (runda ${rd.n + 1}/${l.rounds})` : `Wielki finał za ${s} s…`;
@@ -487,7 +530,7 @@ function showResults() {
 }
 
 function showFinished() {
-  stopRun(); S.screen = 'finished';
+  stopRun(); S.screen = 'finished'; sfx('win');
   const ps = [...playersOf(S.lobby)].sort((a, b) => b.pts - a.pts);
   const top = ps.slice(0, 3); const order = [top[1], top[0], top[2]];
   $app.replaceChildren(h('div', { class: 'panel' },
@@ -501,34 +544,70 @@ function showFinished() {
 }
 
 /* ---------- trening ---------- */
+let practiceFilter = 'all', practiceQuery = '';
 function showPractice() {
   stopRun(); S.screen = 'practice';
-  $app.replaceChildren(h('div', { class: 'panel' },
-    h('div', { class: 'row between' }, h('h2', {}, '🏋️ Trening'), h('button', { class: 'btn ghost', onclick: showHome }, '← Menu')),
-    h('p', { class: 'muted small' }, 'Zagraj w dowolną minigrę solo. Gry „wspólna plansza” w trybie online toczą się na jednej planszy dla wszystkich.'),
-    h('div', { class: 'games-grid' }, ...GAMES.map((g) => h('button', { class: 'game-card', onclick: () => practice(g) },
-      h('div', { class: 'gicon' }, g.icon), h('div', { class: 'gtitle' }, g.name),
-      h('div', { class: 'muted small' }, `${g.time} s · ${g.min > 1 ? `od ${g.min} graczy` : '1–8 graczy'}${g.team ? ' · drużyny' : ''}${g.shared ? ' · wspólna' : ''}`))))));
+  const grid = h('div', { class: 'practice-list' });
+  const search = h('input', { class: 'inp', placeholder: '🔎 Szukaj minigry…', value: practiceQuery });
+  const chips = h('div', { class: 'gtabs' });
+  const card = (g) => h('button', { class: 'game-card cat-' + g.cat, onclick: () => practice(g) },
+    h('div', { class: 'gicon' }, g.icon), h('div', { class: 'gtitle' }, g.name),
+    h('div', { class: 'ggoal-s' }, g.goal || ''),
+    h('div', { class: 'muted small' }, `${g.time} s${g.min > 1 ? ` · od ${g.min} graczy` : ''}${g.team ? ' · drużyny' : ''}${g.shared ? ' · 🌐' : ''}`));
+  const render = () => {
+    chips.replaceChildren(...[['all', { icon: '✨', name: 'Wszystkie' }], ...Object.entries(CATS)].map(([k, c]) =>
+      h('button', { class: 'btn small' + (practiceFilter === k ? ' primary' : ' ghost'), onclick: () => { practiceFilter = k; render(); } },
+        `${c.icon} ${c.name}`)));
+    const q = practiceQuery.toLowerCase();
+    const list = GAMES.filter((g) => (practiceFilter === 'all' || g.cat === practiceFilter) &&
+      (!q || (g.name + ' ' + (g.goal || '') + ' ' + g.desc).toLowerCase().includes(q)));
+    const sections = Object.entries(CATS).map(([k, c]) => {
+      const gs = list.filter((g) => g.cat === k); if (!gs.length) return null;
+      return h('section', {}, h('h3', { class: 'cat-h cat-' + k }, `${c.icon} ${c.name}`, h('span', { class: 'muted small' }, ` · ${gs.length} · ${c.desc}`)),
+        h('div', { class: 'games-grid' }, ...gs.map(card)));
+    });
+    grid.replaceChildren(...(list.length ? sections : [h('p', { class: 'muted' }, 'Nic nie znaleziono.')]));
+  };
+  search.oninput = () => { practiceQuery = search.value.trim(); render(); };
+  $app.replaceChildren(h('div', { class: 'panel wide' },
+    h('div', { class: 'row between' }, h('h2', {}, '🏋️ Trening'), h('div', { class: 'row' }, muteBtn(), h('button', { class: 'btn ghost', onclick: showHome }, '← Menu'))),
+    h('p', { class: 'muted small' }, `Zagraj solo w dowolną z ${GAMES.length} minigier. Gry z 🌐 online toczą się na jednej, wspólnej planszy dla wszystkich graczy.`),
+    search, chips, grid));
+  render();
 }
 
 function practice(g) {
   stopRun(); S.screen = 'practice-run';
   const timer = h('span', { class: 'timer' }, `⏱ ${g.time} s`), myScore = h('span', { class: 'myscore' }, '—');
-  const stage = h('div', { class: 'stage solo' });
+  const stage = h('div', { class: 'stage solo' }), tb = timeBar();
   $app.replaceChildren(h('div', { class: 'game-screen' },
-    h('div', { class: 'topbar' }, h('button', { class: 'btn ghost small', onclick: () => { stopRun(); showPractice(); } }, '←'), h('span', { class: 'gname' }, `${g.icon} ${g.name}`), timer, myScore),
+    h('div', { class: 'topbar' }, h('button', { class: 'btn ghost small', onclick: () => { stopRun(); showPractice(); } }, '←'),
+      h('span', { class: 'gname' }, h('span', { class: 'gname-t' }, `${g.icon} ${g.name}`), g.goal ? h('small', { class: 'ggoal' }, g.goal) : null), timer, myScore, muteBtn()),
+    tb.el,
     h('div', { class: 'game-main solo' }, stage)));
   const me = { uid: 'me', name: S.name, color: COLORS[1] };
   const intro = introCard(g, { me: 0 }, [me]);
-  intro.append(h('button', { class: 'btn primary big', onclick: go }, '▶ Start'));
+  const startBtn = h('button', { class: 'btn primary big', onclick: countdown }, '▶ Start');
+  intro.append(startBtn);
   stage.append(intro);
+  tb.set(1);
+  function countdown() {
+    const cd = h('div', { class: 'countdown big' }, '3');
+    stage.replaceChildren(h('div', { class: 'intro' }, h('div', { class: 'intro-icon' }, g.icon), h('p', { class: 'intro-goal' }, '🎯 ', g.goal || g.name), cd));
+    let n = 3; sfx('tick');
+    S.uiTimer = setInterval(() => {
+      n--;
+      if (n > 0) { cd.textContent = n; sfx('tick'); } else { clearInterval(S.uiTimer); S.uiTimer = null; sfx('go'); go(); }
+    }, 650);
+  }
   function go() {
-    let last = '—', ended = false;
+    let last = '—', ended = false, lastSec = g.time;
     const area = h('div', { class: 'game-area' }); stage.replaceChildren(area);
     const endAt = Date.now() + g.time * 1000;
     const end = () => {
       if (ended) return; ended = true; stopRun();
-      stage.replaceChildren(h('div', { class: 'intro' }, h('div', { class: 'intro-icon' }, g.icon), h('h2', {}, 'Twój wynik'), h('div', { class: 'big-num small' }, last),
+      sfx('win'); tb.set(0);
+      stage.replaceChildren(h('div', { class: 'intro' }, h('div', { class: 'intro-icon' }, g.icon), h('h2', {}, 'Twój wynik'), h('div', { class: 'big-num small result-num' }, last),
         h('div', { class: 'row center' }, h('button', { class: 'btn primary big', onclick: () => practice(g) }, '🔁 Jeszcze raz'), h('button', { class: 'btn ghost big', onclick: showPractice }, 'Lista gier'))));
     };
     S.run = runGame({
@@ -536,7 +615,13 @@ function practice(g) {
       onScore: (s, l) => { last = l; myScore.textContent = l; }, onDone: () => setTimeout(end, 400),
     });
     S.endTO = setTimeout(end, g.time * 1000);
-    S.uiTimer = setInterval(() => { timer.textContent = `⏱ ${Math.max(0, Math.ceil((endAt - Date.now()) / 1000))} s`; }, 100);
+    S.uiTimer = setInterval(() => {
+      const ms = endAt - Date.now(); const sec = Math.max(0, Math.ceil(ms / 1000));
+      if (sec !== lastSec && sec >= 1 && sec <= 3) sfx('tick');
+      lastSec = sec;
+      timer.textContent = `⏱ ${sec} s`; timer.classList.toggle('urgent', sec <= 5);
+      tb.set(ms / (g.time * 1000), sec <= 5);
+    }, 100);
   }
 }
 
