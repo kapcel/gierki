@@ -1,0 +1,18 @@
+{
+  "rules": {
+    "ttd": {
+      ".read": "auth != null",
+      "admins": { ".write": "auth != null && (!data.exists() || data.child(auth.uid).val() === true)" },
+      "host": { ".write": "auth != null && (!data.exists() || data.child('u').val() === auth.uid || data.child('hb').val() < now - 15000)" },
+      "cmd": { "$id": { ".write": "auth != null && (newData.exists() ? newData.child('u').val() === auth.uid : root.child('ttd/host/u').val() === auth.uid)" } },
+      "pres": { "$uid": { ".write": "auth != null && auth.uid === $uid" } },
+      "msg": { "$uid": { ".write": "auth != null && (auth.uid === $uid || root.child('ttd/host/u').val() === auth.uid)" } },
+      "$other": { ".write": "auth != null && root.child('ttd/host/u').val() === auth.uid" }
+    },
+    "tiles": { ".read": "auth != null", ".write": "auth != null" },
+    "stock": { ".read": "auth != null", ".write": "auth != null" },
+    "vehicles": { ".read": "auth != null", ".write": "auth != null" },
+    "players": { ".read": "auth != null", ".write": "auth != null" },
+    "resetAt": { ".read": "auth != null", ".write": "auth != null" }
+  }
+}
