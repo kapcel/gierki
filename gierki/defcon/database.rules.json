@@ -1,0 +1,24 @@
+{
+  "rules": {
+    "lobbies": {
+      ".read": "auth != null",
+      "$lid": { ".write": "auth != null" }
+    },
+    "turns": {
+      "$lid": {
+        ".read": "auth != null",
+        ".write": "auth != null && (!newData.exists() || root.child('lobbies').child($lid).child('hostId').val() === auth.uid)"
+      }
+    },
+    "inbox": {
+      "$lid": {
+        ".read": "auth != null",
+        ".write": "auth != null && !newData.exists()",
+        "$k": { ".write": "auth != null && (!newData.exists() || newData.child('u').val() === auth.uid)" }
+      }
+    },
+    "sync": {
+      "$lid": { ".read": "auth != null", ".write": "auth != null" }
+    }
+  }
+}
